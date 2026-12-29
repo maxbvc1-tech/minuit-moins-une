@@ -79,7 +79,7 @@ jobs:
       - name: Le robot joue
         run: |
           pip install --break-system-packages -q playwright
-          python3 site/.github/outils/robot.py jeu/index.html $RANDOM 40
+          python3 site/.github/outils/robot.py jeu/index.html $RANDOM 15
       - uses: actions/upload-artifact@v4
         with:
           name: jeu
