@@ -116,7 +116,13 @@ jobs:
           git config user.name "$QUI"; git config user.email "${QUI// /-}@users.noreply.github.com"
           git add -A
           git commit -q -m "$N : $QUOI ($QUI)"
-          git push -q origin HEAD:main
+          for i in 1 2 3; do
+            if git push -q origin HEAD:main; then break; fi
+            [ $i = 3 ] && exit 1
+            git fetch -q origin main
+            [ "$(git show origin/main:version.txt)" = "$(git show HEAD~1:version.txt)" ] || { echo "::error::Une autre version vient d'être publiée : redemande."; exit 1; }
+            git rebase -q origin/main
+          done
           gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
           grep -o 'v=[0-9]*' index.html | head -1 > ../v.txt
       - name: Attendre que ce soit en ligne
