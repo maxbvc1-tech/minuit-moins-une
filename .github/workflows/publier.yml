@@ -2,15 +2,50 @@ name: Publier le jeu
 on:
   issues:
     types: [opened]
+  schedule:
+    - cron: '*/5 * * * *'
 permissions:
   contents: read
 concurrency:
-  group: publier
+  group: ${{ github.event_name == 'schedule' && 'regarder' || 'publier' }}
   cancel-in-progress: false
 jobs:
+  regarder:
+    name: Regarder s'il y a du nouveau
+    if: github.event_name == 'schedule' || ((github.event.issue.user.login == 'maxbvc1-tech' || github.event.issue.user.login == 'Gab3021') && startsWith(github.event.issue.title, 'Publier'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      oui: ${{ steps.r.outputs.oui }}
+      ref: ${{ steps.r.outputs.ref }}
+      quoi: ${{ steps.r.outputs.quoi }}
+      qui: ${{ steps.r.outputs.qui }}
+      num: ${{ steps.r.outputs.num }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: site
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            code.txt
+          sparse-checkout-cone-mode: false
+      - id: r
+        env:
+          CODE: ${{ secrets.CODE_LECTURE }}
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENEMENT: ${{ github.event_name }}
+          TITRE: ${{ github.event.issue.title }}
+          QUI: ${{ github.event.issue.user.login }}
+          NUM: ${{ github.event.issue.number }}
+        run: python3 site/.github/outils/regarder.py
   tester:
     name: Construire et tester
-    if: (github.event.issue.user.login == 'maxbvc1-tech' || github.event.issue.user.login == 'Gab3021') && startsWith(github.event.issue.title, 'Publier')
+    needs: regarder
+    if: needs.regarder.outputs.oui == 'oui'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
@@ -23,7 +58,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: maxbvc1-tech/rouages-code
-          ref: main
+          ref: ${{ needs.regarder.outputs.ref }}
           token: ${{ secrets.CODE_LECTURE }}
           path: code
           persist-credentials: false
@@ -52,7 +87,7 @@ jobs:
           path: jeu
   publier:
     name: Mettre en ligne
-    needs: tester
+    needs: [regarder, tester]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -69,13 +104,16 @@ jobs:
       - name: Envoyer sur le site
         env:
           N: ${{ needs.tester.outputs.numero }}
-          QUOI: ${{ github.event.issue.title }}
-          QUI: ${{ github.event.issue.user.login }}
+          QUOI: ${{ needs.regarder.outputs.quoi }}
+          QUI: ${{ needs.regarder.outputs.qui }}
+          REF: ${{ needs.regarder.outputs.ref }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          [ "$(bash site/.github/outils/version.sh site)" = "$N" ] || { echo "::error::Une autre version vient d'être publiée : redemande."; exit 1; }
           bash site/.github/outils/ranger.sh jeu site "$N"
+          echo "$REF" > site/code.txt
           cd site
-          git config user.name "$QUI"; git config user.email "$QUI@users.noreply.github.com"
+          git config user.name "$QUI"; git config user.email "${QUI// /-}@users.noreply.github.com"
           git add -A
           git commit -q -m "$N : $QUOI ($QUI)"
           git push -q origin HEAD:main
@@ -90,8 +128,8 @@ jobs:
           echo "::error::Envoyé, mais pas visible après 10 minutes."; exit 1
   repondre:
     name: Répondre
-    needs: [tester, publier]
-    if: always() && needs.tester.result != 'skipped'
+    needs: [regarder, tester, publier]
+    if: always() && needs.regarder.outputs.oui == 'oui'
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -99,7 +137,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          NUM: ${{ github.event.issue.number }}
+          NUM: ${{ needs.regarder.outputs.num }}
           N: ${{ needs.tester.outputs.numero }}
           T: ${{ needs.tester.result }}
           P: ${{ needs.publier.result }}
