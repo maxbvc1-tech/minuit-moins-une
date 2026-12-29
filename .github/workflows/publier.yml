@@ -1,0 +1,112 @@
+name: Publier le jeu
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+concurrency:
+  group: publier
+  cancel-in-progress: false
+jobs:
+  tester:
+    name: Construire et tester
+    if: (github.event.issue.user.login == 'maxbvc1-tech' || github.event.issue.user.login == 'Gab3021') && startsWith(github.event.issue.title, 'Publier')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      numero: ${{ steps.v.outputs.numero }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: site
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: maxbvc1-tech/rouages-code
+          ref: main
+          token: ${{ secrets.CODE_LECTURE }}
+          path: code
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Construire le jeu
+        id: v
+        run: |
+          N=$(bash site/.github/outils/version.sh site)
+          echo "numero=$N" >> "$GITHUB_OUTPUT"
+          J=$(TZ=America/Toronto date +%-d); M=$(TZ=America/Toronto date +%-m)
+          MOIS=(x janvier février mars avril mai juin juillet août septembre octobre novembre décembre)
+          cd code
+          npm install --no-audit --no-fund
+          VER="$N, $J ${MOIS[$M]}" node build.mjs
+          mkdir ../jeu; cp -r index.html images modeles ../jeu/
+      - name: Le robot joue
+        run: |
+          pip install --break-system-packages -q playwright
+          python3 site/.github/outils/robot.py jeu/index.html $RANDOM 40
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jeu
+          retention-days: 3
+          path: jeu
+  publier:
+    name: Mettre en ligne
+    needs: tester
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: site
+      - uses: actions/download-artifact@v4
+        with:
+          name: jeu
+          path: jeu
+      - name: Envoyer sur le site
+        env:
+          N: ${{ needs.tester.outputs.numero }}
+          QUOI: ${{ github.event.issue.title }}
+          QUI: ${{ github.event.issue.user.login }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash site/.github/outils/ranger.sh jeu site "$N"
+          cd site
+          git config user.name "$QUI"; git config user.email "$QUI@users.noreply.github.com"
+          git add -A
+          git commit -q -m "$N : $QUOI ($QUI)"
+          git push -q origin HEAD:main
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+          grep -o 'v=[0-9]*' index.html | head -1 > ../v.txt
+      - name: Attendre que ce soit en ligne
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS "https://maxbvc1-tech.github.io/minuit-moins-une/?$RANDOM" | grep -qF "$(cat v.txt)"; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::Envoyé, mais pas visible après 10 minutes."; exit 1
+  repondre:
+    name: Répondre
+    needs: [tester, publier]
+    if: always() && needs.tester.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUM: ${{ github.event.issue.number }}
+          N: ${{ needs.tester.outputs.numero }}
+          T: ${{ needs.tester.result }}
+          P: ${{ needs.publier.result }}
+          LIEN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$P" = success ]; then M="La version $N est en ligne. Tout le monde doit faire F5 au village pour avoir la même version."
+          elif [ "$T" != success ]; then M="Rien n'a été publié : le jeu ne se construit pas ou le robot a trouvé une erreur. Le détail est dans la ligne rouge ici : $LIEN"
+          else M="Le jeu a réussi le test, mais la mise en ligne a eu un problème. Vérifie le numéro de version sur le site. Détail : $LIEN"; fi
+          gh issue comment "$NUM" --body "$M"
+          gh issue close "$NUM"

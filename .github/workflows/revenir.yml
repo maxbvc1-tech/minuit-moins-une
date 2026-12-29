@@ -1,0 +1,39 @@
+name: Revenir à la version d'avant
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+concurrency:
+  group: publier
+  cancel-in-progress: false
+jobs:
+  revenir:
+    name: Revenir en arrière
+    if: (github.event.issue.user.login == 'maxbvc1-tech' || github.event.issue.user.login == 'Gab3021') && startsWith(github.event.issue.title, 'Revenir')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pages: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: site
+          fetch-depth: 40
+      - env:
+          QUI: ${{ github.event.issue.user.login }}
+          NUM: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          A=$(bash site/.github/outils/revenir.sh site)
+          cd site
+          git config user.name "$QUI"; git config user.email "$QUI@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Retour en arrière vers « $A » ($QUI)"
+          git push -q origin HEAD:main
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+          gh issue comment "$NUM" --body "Dans 1 à 2 minutes, le jeu en ligne sera de nouveau : $A. Le code n'est pas changé : corriger le problème avant de publier de nouveau."
+          gh issue close "$NUM"
