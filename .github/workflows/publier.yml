@@ -12,7 +12,7 @@ concurrency:
 jobs:
   regarder:
     name: Regarder s'il y a du nouveau
-    if: github.event_name == 'schedule' || ((github.event.issue.user.login == 'maxbvc1-tech' || github.event.issue.user.login == 'Gab3021') && startsWith(github.event.issue.title, 'Publier'))
+    if: github.event_name == 'schedule' || ((github.event.issue.user.login == 'maxbvc1-tech' || github.event.issue.user.login == 'Gab3021' || github.event.issue.user.login == 'RalphVanCoillie') && startsWith(github.event.issue.title, 'Publier'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
