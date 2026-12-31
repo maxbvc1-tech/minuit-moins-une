@@ -10,7 +10,7 @@ concurrency:
 jobs:
   revenir:
     name: Revenir en arrière
-    if: (github.event.issue.user.login == 'maxbvc1-tech' || github.event.issue.user.login == 'Gab3021' || github.event.issue.user.login == 'RalphVanCoillie') && startsWith(github.event.issue.title, 'Revenir')
+    if: (github.event.issue.user.login == 'maxbvc1-tech' || github.event.issue.user.login == 'Gab3021' || github.event.issue.user.login == 'RalphVanCoillie' || github.event.issue.user.login == 'mariejo387') && startsWith(github.event.issue.title, 'Revenir')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
